@@ -102,7 +102,7 @@ Se pueden programar los tipos de entidad `switch`, `light`, `fan`, `input_boolea
 
 ### Imagen para pantallas
 
-Las entidades `image.pvpc_planner_today` y `image.pvpc_planner_tomorrow` dan la tabla del día como PNG, pensada para pantallas e-ink o ESPHome. Las horas baratas van en negativo (fondo negro) y las caras con el precio en rojo y una flecha hacia arriba, así que se lee igual en blanco y negro. De los dispositivos se muestra solo el icono. Se regenera solo cuando cambian los precios, la programación o la hora en curso.
+Las entidades `image.pvpc_planner_today` y `image.pvpc_planner_tomorrow` dan la tabla del día como PNG, pensada para pantallas e-ink o ESPHome. Las horas baratas van en negativo (fondo negro) y las caras con borde discontinuo, el precio en rojo y una flecha hacia arriba, así que se lee igual en blanco y negro. De los dispositivos se muestra solo el icono. Se regenera solo cuando cambian los precios, la programación o la hora en curso.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/xaimepardal/ha-pvpc-planner/main/docs/pantalla.png" width="400" alt="Imagen de 800x480 con la tabla de hoy">
