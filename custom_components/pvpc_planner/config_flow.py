@@ -32,14 +32,12 @@ from .const import (
     CONF_ACTIVE_TO,
     CONF_CA_CERT,
     CONF_HEIGHT,
-    CONF_INTERVAL,
     CONF_PRICE_ENTITY,
     CONF_TLS,
     CONF_TOPIC_TODAY,
     CONF_TOPIC_TOMORROW,
     CONF_WIDTH,
     DEFAULT_HEIGHT,
-    DEFAULT_INTERVAL,
     DEFAULT_MQTT_PORT,
     DEFAULT_TOPIC_TODAY,
     DEFAULT_TOPIC_TOMORROW,
@@ -53,7 +51,7 @@ from .publisher import check_connection
 
 _TOPICS = (CONF_TOPIC_TODAY, CONF_TOPIC_TOMORROW)
 _TEXT_OPTIONS = (CONF_HOST, CONF_CA_CERT, CONF_USERNAME, *_TOPICS)
-_INT_OPTIONS = (CONF_WIDTH, CONF_HEIGHT, CONF_PORT, CONF_INTERVAL)
+_INT_OPTIONS = (CONF_WIDTH, CONF_HEIGHT, CONF_PORT)
 
 _PIXELS = NumberSelector(
     NumberSelectorConfig(
@@ -84,14 +82,6 @@ OPTIONS_SCHEMA = vol.Schema(
         ),
         vol.Optional(CONF_TOPIC_TODAY): TextSelector(),
         vol.Optional(CONF_TOPIC_TOMORROW): TextSelector(),
-        vol.Required(CONF_INTERVAL, default=DEFAULT_INTERVAL): NumberSelector(
-            NumberSelectorConfig(
-                min=1,
-                max=1440,
-                unit_of_measurement="min",
-                mode=NumberSelectorMode.BOX,
-            )
-        ),
         vol.Optional(CONF_ACTIVE_FROM): TimeSelector(),
         vol.Optional(CONF_ACTIVE_TO): TimeSelector(),
     }
@@ -100,6 +90,7 @@ OPTIONS_SCHEMA = vol.Schema(
 
 class PvpcPlannerConfigFlow(ConfigFlow, domain=DOMAIN):
     VERSION = 1
+    MINOR_VERSION = 2
 
     @staticmethod
     @callback

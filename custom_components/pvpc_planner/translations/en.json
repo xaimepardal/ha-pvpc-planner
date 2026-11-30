@@ -40,7 +40,6 @@
           "password": "Password",
           "topic_today": "Today topic",
           "topic_tomorrow": "Tomorrow topic",
-          "interval": "Interval",
           "active_from": "Active from",
           "active_to": "Active until"
         },
@@ -50,7 +49,6 @@
           "password": "Empty: keep the stored one.",
           "topic_today": "Empty: not published.",
           "topic_tomorrow": "Empty: not published.",
-          "interval": "How often to check whether the image changed.",
           "active_from": "Nothing is published outside this window. No window: all day."
         }
       }

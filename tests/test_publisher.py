@@ -14,8 +14,13 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.util import dt as dt_util
 from PIL import Image
 import pytest
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+)
 
 from custom_components.pvpc_planner import config_flow, publisher as pub
 from custom_components.pvpc_planner.const import (
@@ -23,7 +28,7 @@ from custom_components.pvpc_planner.const import (
     CONF_ACTIVE_TO,
     CONF_CA_CERT,
     CONF_HEIGHT,
-    CONF_INTERVAL,
+    CONF_PRICE_ENTITY,
     CONF_TLS,
     CONF_TOPIC_TODAY,
     CONF_TOPIC_TOMORROW,
@@ -52,7 +57,6 @@ def _options(broker: Broker, **extra) -> dict:
         CONF_TLS: False,
         CONF_TOPIC_TODAY: TODAY,
         CONF_TOPIC_TOMORROW: TOMORROW,
-        CONF_INTERVAL: 60,
     } | extra
 
 
@@ -65,6 +69,12 @@ async def _until(cond: Callable[[], bool]) -> None:
 
 def _publisher(hass) -> pub.Publisher:
     return hass.data[f"{DOMAIN}_publisher"]
+
+
+async def _settle(hass) -> None:
+    """Espera a las comprobaciones pendientes (la conexión no termina nunca)."""
+    await hass.async_block_till_done()
+    await asyncio.gather(*_publisher(hass)._checks)
 
 
 @pytest.fixture(autouse=True)
@@ -152,18 +162,31 @@ async def test_publishes_only_changes(hass, hass_storage, broker) -> None:
     await publisher.async_check()
     assert len(broker.messages) == 2
 
-    # Cambia la programación de hoy: solo se publica hoy.
-    await hass.data[DOMAIN].async_set_slot(
-        datetime.now().date(), (datetime.now().hour + 1) % 24, [TERMO]
+    # Cambia la programación de hoy: se publica solo hoy, sin esperar a nada.
+    now = dt_util.now()
+    await hass.data[DOMAIN].async_set_slot(now.date(), (now.hour + 1) % 24, [TERMO])
+    await _until(lambda: len(broker.messages) == 3)
+    assert broker.messages[2].topic == TODAY
+
+    # Lo que no cambia la imagen no publica.
+    await hass.services.async_call(
+        "input_boolean", "toggle", {"entity_id": TERMO}, blocking=True
     )
-    await publisher.async_check()
-    assert [m.topic for m in broker.messages[2:]] == [TODAY]
+    await _settle(hass)
+    assert len(broker.messages) == 3
+
+    # Cambia el icono de un dispositivo mostrado.
+    termo = hass.states.get(TERMO)
+    hass.states.async_set(
+        TERMO, termo.state, termo.attributes | {"icon": "mdi:water-boiler"}
+    )
+    await _until(lambda: len(broker.messages) == 4)
 
     # Tras reiniciar no se repinta lo que ya estaba publicado.
     await hass.config_entries.async_reload(entry.entry_id)
     await _until(lambda: _publisher(hass).connected)
-    await _publisher(hass).async_check()
-    assert len(broker.messages) == 3
+    await _settle(hass)
+    assert len(broker.messages) == 4
     assert hass_storage[f"{DOMAIN}.mqtt"]["data"]
     await hass.config_entries.async_unload(entry.entry_id)
 
@@ -209,18 +232,31 @@ async def test_unacked_publish_reconnects(hass, broker) -> None:
 
 
 async def test_skips_when_sensor_down_or_out_of_window(hass, broker) -> None:
+    await hass.config.async_set_time_zone("Europe/Madrid")
+    # Franja de casi todo el día que empieza dentro de 5 min.
+    start = dt_util.now().replace(microsecond=0) + timedelta(minutes=5)
+    end = start - timedelta(seconds=1)
     entry = await _setup(
-        hass, broker, **{CONF_ACTIVE_FROM: "00:00:00", CONF_ACTIVE_TO: "23:59:59"}
+        hass,
+        broker,
+        **{
+            CONF_ACTIVE_FROM: start.time().isoformat(),
+            CONF_ACTIVE_TO: end.time().isoformat(),
+        },
     )
     publisher = _publisher(hass)
-    assert publisher._window == (time(0), time(23, 59, 59))
+    assert publisher._window == (start.time(), end.time())
 
     hass.states.async_set("sensor.pvpc", "unavailable", {})
-    await publisher.async_check()
-    hass.states.async_set("sensor.pvpc", "0.5", _prices(0.5))
+    await _settle(hass)
     with patch.object(pub, "in_window", return_value=False):
-        await publisher.async_check()
+        hass.states.async_set("sensor.pvpc", "0.5", _prices(0.5))
+        await _settle(hass)
     assert len(broker.messages) == 2
+
+    # Lo pendiente se publica al empezar la franja.
+    async_fire_time_changed(hass, start + timedelta(seconds=1))
+    await _until(lambda: len(broker.messages) == 3)
     await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -235,15 +271,33 @@ async def test_publish_refused_by_client(hass, broker) -> None:
     await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_interval_ticks(hass, broker) -> None:
-    entry = await _setup(hass, broker, **{CONF_INTERVAL: 15})
+async def test_checks_coalesce(hass, broker) -> None:
+    entry = await _setup(hass, broker)
     publisher = _publisher(hass)
-    with patch.object(publisher, "async_check") as check:
-        base = datetime(2026, 11, 25, 10, tzinfo=UTC)
-        for minute in (0, 7, 15, 30):
-            publisher._on_time(base + timedelta(minutes=minute))
-        await hass.async_block_till_done()
-    assert check.call_count == 3
+    # Con una comprobación en curso, los avisos se juntan en una sola.
+    with patch.object(publisher, "async_check", wraps=publisher.async_check) as check:
+        async with publisher._lock:
+            for _ in range(5):
+                publisher._schedule_check()
+        await _settle(hass)
+    assert check.call_count == 1
+    await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_migrates_interval_option(hass, broker) -> None:
+    hass.states.async_set("sensor.pvpc", "0.2", _prices())
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_PRICE_ENTITY: "sensor.pvpc"},
+        options=_options(broker) | {"interval": 15},
+        minor_version=1,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await _until(lambda: len(broker.messages) == 2)
+    assert entry.minor_version == 2
+    assert "interval" not in entry.options
+    assert entry.options[CONF_TOPIC_TODAY] == TODAY
     await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -369,7 +423,6 @@ async def test_options_flow(hass, broker) -> None:
         CONF_USERNAME: "pvpc",
         CONF_PASSWORD: "secreto",
         CONF_TOPIC_TODAY: TODAY,
-        CONF_INTERVAL: 30.0,
         CONF_WIDTH: 480.0,
         CONF_HEIGHT: 800.0,
     }
@@ -398,7 +451,6 @@ async def test_options_flow(hass, broker) -> None:
         CONF_PASSWORD: "secreto",
         CONF_TOPIC_TODAY: TODAY,
         CONF_TOPIC_TOMORROW: "",
-        CONF_INTERVAL: 30,
         CONF_WIDTH: 480,
         CONF_HEIGHT: 800,
     }

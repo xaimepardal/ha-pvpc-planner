@@ -6,21 +6,23 @@ imagen se genera al pedirla y se guarda hasta que cambia lo que muestra.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import timedelta
 from typing import Any
 
 from homeassistant.components.image import ImageEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import ATTR_FRIENDLY_NAME, ATTR_ICON
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import (
+    ATTR_FRIENDLY_NAME,
+    ATTR_ICON,
+    EVENT_CORE_CONFIG_UPDATE,
+    EVENT_STATE_CHANGED,
+)
+from homeassistant.core import EventStateChangedData, HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.helpers.event import (
-    async_track_state_change_event,
-    async_track_time_change,
-)
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from .const import (
@@ -81,6 +83,51 @@ def image_size(options: Mapping[str, Any]) -> tuple[int, int]:
         int(options.get(CONF_WIDTH, DEFAULT_WIDTH)),
         int(options.get(CONF_HEIGHT, DEFAULT_HEIGHT)),
     )
+
+
+@callback
+def async_track_table(
+    hass: HomeAssistant, planner: Planner, action: Callable[[], None]
+) -> Callable[[], None]:
+    """Llama a `action` cuando puede cambiar lo que muestran las tablas.
+
+    Las tablas se comparan después, así que basta con no perder ningún cambio.
+    """
+
+    @callback
+    def _shown_state_changed(data: EventStateChangedData) -> bool:
+        # Precios, o nombre/icono de HA de un dispositivo (también si aparece o
+        # desaparece). Filtro barato: se evalúa en cada cambio de estado de HA.
+        if data["entity_id"] == planner.price_entity:
+            return True
+        old, new = data["old_state"], data["new_state"]
+        if old is None or new is None:
+            return True
+        return any(
+            old.attributes.get(k) != new.attributes.get(k)
+            for k in (ATTR_FRIENDLY_NAME, ATTR_ICON)
+        )
+
+    @callback
+    def _action(*_: Any) -> None:
+        action()
+
+    unsubs = (
+        async_dispatcher_connect(hass, SIGNAL_UPDATED, _action),
+        hass.bus.async_listen(
+            EVENT_STATE_CHANGED, _action, event_filter=_shown_state_changed
+        ),
+        # Hora en curso, horas pasadas y cambio de día.
+        async_track_time_change(hass, _action, minute=0, second=0),
+        # Idioma.
+        hass.bus.async_listen(EVENT_CORE_CONFIG_UPDATE, _action),
+    )
+
+    def _unsub() -> None:
+        for unsub in unsubs:
+            unsub()
+
+    return _unsub
 
 
 def build_table(
@@ -144,12 +191,7 @@ class TableImage(ImageEntity):
     async def async_added_to_hass(self) -> None:
         self._refresh(write=False)
         for unsub in (
-            async_dispatcher_connect(self.hass, SIGNAL_UPDATED, self._refresh),
-            async_track_state_change_event(
-                self.hass, self._planner.price_entity, self._refresh
-            ),
-            # Hora en curso, horas pasadas y cambio de día.
-            async_track_time_change(self.hass, self._refresh, minute=0, second=0),
+            async_track_table(self.hass, self._planner, self._refresh),
             # Cambio de tamaño en las opciones.
             self._entry.add_update_listener(self._async_options_updated),
         ):

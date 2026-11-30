@@ -130,10 +130,9 @@ En la misma pantalla de **Configurar** se puede publicar la imagen de hoy y la d
 - Servidor, puerto (8883) y TLS (activado). La CA es opcional: si la pones, solo se confía en ella.
 - Usuario y contraseña. La contraseña no se vuelve a mostrar; si la dejas vacía, se mantiene la guardada.
 - Topics `pvpc_planner/image/today` y `pvpc_planner/image/tomorrow`. Si un topic está vacío, esa imagen no se publica.
-- Intervalo: cada cuántos minutos se mira si la imagen ha cambiado. Con 60 se publica justo al cambiar la hora.
 - Franja activa opcional (desde/hasta, puede cruzar la medianoche): fuera de ella no se publica.
 
-Formato: bitmap del tamaño configurado a 1 bpp (umbral 128, sin tramado, por filas, MSB = píxel izquierdo, 1 = blanco) comprimido con zlib. Se publica con QoS 1 y retenido, así que en el broker queda solo la última imagen de cada topic. Solo se envía cuando cambia, también tras reiniciar Home Assistant. Tras un corte de conexión no se reenvía nada pendiente: solo el estado actual.
+Formato: bitmap del tamaño configurado a 1 bpp (umbral 128, sin tramado, por filas, MSB = píxel izquierdo, 1 = blanco) comprimido con zlib. Se publica con QoS 1 y retenido, así que en el broker queda solo la última imagen de cada topic. Se envía en cuanto cambia la imagen (cambio de hora o de día, precios nuevos, programación, plantillas, grupos, nombres o iconos de dispositivos, idioma, tamaño) y solo entonces, también tras reiniciar Home Assistant. Lo que cambie fuera de la franja activa se envía al empezar esta. Tras un corte de conexión no se reenvía nada pendiente: solo el estado actual.
 
 ## Desarrollo
 

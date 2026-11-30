@@ -65,6 +65,16 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    if entry.version > 1:
+        return False
+    if entry.minor_version < 2:
+        # 1.2: se publica al cambiar la imagen; sobra el intervalo de comprobación.
+        options = {k: v for k, v in entry.options.items() if k != "interval"}
+        hass.config_entries.async_update_entry(entry, options=options, minor_version=2)
+    return True
+
+
 async def _async_start_publisher(hass: HomeAssistant, entry: ConfigEntry) -> None:
     old = hass.data.get(_PUBLISHER)
     hass.data[_PUBLISHER] = publisher = Publisher(

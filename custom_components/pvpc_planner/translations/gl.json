@@ -40,7 +40,6 @@
           "password": "Contrasinal",
           "topic_today": "Topic de hoxe",
           "topic_tomorrow": "Topic de mañá",
-          "interval": "Intervalo",
           "active_from": "Activo dende",
           "active_to": "Activo ata"
         },
@@ -50,7 +49,6 @@
           "password": "Baleiro: mantense o gardado.",
           "topic_today": "Baleiro: non se publica.",
           "topic_tomorrow": "Baleiro: non se publica.",
-          "interval": "Cada canto se comproba se a imaxe cambiou.",
           "active_from": "Fóra desta franxa non se publica. Sen franxa: todo o día."
         }
       }

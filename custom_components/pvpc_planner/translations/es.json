@@ -40,7 +40,6 @@
           "password": "Contraseña",
           "topic_today": "Topic de hoy",
           "topic_tomorrow": "Topic de mañana",
-          "interval": "Intervalo",
           "active_from": "Activo desde",
           "active_to": "Activo hasta"
         },
@@ -50,7 +49,6 @@
           "password": "Vacío: se mantiene la guardada.",
           "topic_today": "Vacío: no se publica.",
           "topic_tomorrow": "Vacío: no se publica.",
-          "interval": "Cada cuánto se comprueba si la imagen ha cambiado.",
           "active_from": "Fuera de esta franja no se publica. Sin franja: todo el día."
         }
       }

@@ -4,7 +4,8 @@ Bitmap del tamaño de las opciones a 1 bpp por umbral (128, sin tramado), por fi
 MSB = píxel izquierdo y 1 = blanco, comprimido con zlib 9.
 Retenido y QoS 1: en el broker queda solo la última imagen de cada topic.
 
-Cada publicación repinta la pantalla, así que solo se envía lo que cambia. Cada
+Se publica en cuanto cambia lo que muestra la imagen, no por sondeo. Cada
+publicación repinta la pantalla, así que solo se envía lo que cambia. Cada
 conexión usa un cliente nuevo con sesión limpia: tras un corte no se reenvía
 nada pendiente, solo el estado actual.
 """
@@ -14,7 +15,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Mapping
 from contextlib import suppress
-from datetime import datetime, time
+from datetime import time
 import hashlib
 import logging
 import ssl
@@ -43,15 +44,13 @@ from .const import (
     CONF_ACTIVE_FROM,
     CONF_ACTIVE_TO,
     CONF_CA_CERT,
-    CONF_INTERVAL,
     CONF_TLS,
     CONF_TOPIC_TODAY,
     CONF_TOPIC_TOMORROW,
-    DEFAULT_INTERVAL,
     DEFAULT_MQTT_PORT,
     DOMAIN,
 )
-from .image import build_table, image_size
+from .image import async_track_table, build_table, image_size
 from .planner import Planner
 from .render import Table, render
 
@@ -186,7 +185,6 @@ class Publisher:
             if (topic := options.get(key))
         }
         self._size = image_size(options)
-        self._interval = int(options.get(CONF_INTERVAL, DEFAULT_INTERVAL))
         self._window = tuple(
             time.fromisoformat(v) if (v := options.get(k)) else None
             for k in (CONF_ACTIVE_FROM, CONF_ACTIVE_TO)
@@ -201,6 +199,8 @@ class Publisher:
         self._stop = asyncio.Event()
         self._runner: asyncio.Task | None = None
         self._checks: set[asyncio.Task] = set()
+        # Hay una comprobación esperando: leerá el estado más reciente.
+        self._queued = False
         self._unsubs: list[Callable[[], None]] = []
 
     @property
@@ -222,9 +222,20 @@ class Publisher:
             self._async_run(), f"{DOMAIN} mqtt"
         )
         self._unsubs += [
-            async_track_time_change(self.hass, self._on_time, second=2),
+            async_track_table(self.hass, self._planner, self._schedule_check),
             async_at_started(self.hass, self._on_started),
         ]
+        # Lo que cambió fuera de la franja se publica al empezar.
+        if start := self._window[0]:
+            self._unsubs.append(
+                async_track_time_change(
+                    self.hass,
+                    self._on_started,
+                    hour=start.hour,
+                    minute=start.minute,
+                    second=start.second,
+                )
+            )
 
     async def async_stop(self) -> None:
         for unsub in self._unsubs:
@@ -245,6 +256,9 @@ class Publisher:
 
     @callback
     def _schedule_check(self) -> None:
+        if self._queued or not self.connected:
+            return
+        self._queued = True
         task = self.hass.async_create_background_task(
             self.async_check(), f"{DOMAIN} mqtt check"
         )
@@ -252,13 +266,8 @@ class Publisher:
         task.add_done_callback(self._checks.discard)
 
     @callback
-    def _on_started(self, _hass: HomeAssistant) -> None:
+    def _on_started(self, *_: Any) -> None:
         self._schedule_check()
-
-    @callback
-    def _on_time(self, now: datetime) -> None:
-        if (now.hour * 60 + now.minute) % self._interval == 0:
-            self._schedule_check()
 
     async def _async_run(self) -> None:
         """Conecta y reconecta con espera exponencial hasta async_stop."""
@@ -320,6 +329,7 @@ class Publisher:
     async def async_check(self) -> None:
         """Publica el estado actual de cada topic que haya cambiado."""
         async with self._lock:
+            self._queued = False
             if not self.connected or not in_window(dt_util.now().time(), *self._window):
                 return
             # Con el sensor caído se mantiene lo publicado en vez de "sin precios".
