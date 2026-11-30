@@ -1,7 +1,7 @@
 """Tabla del día como PNG para pantallas (e-ink, ESPHome), del tamaño que se pida.
 
 Fondo blanco y celdas con recuadro negro; las horas baratas, en negativo, y
-las caras con borde discontinuo, precio en rojo y flecha: se lee igual pasada a
+las caras con el precio en rojo y flecha de tendencia: se lee igual pasada a
 1 bit (umbral 128). La rejilla elige las columnas según la orientación y todo escala
 con el tamaño de la celda. Bloqueante (Pillow y disco): llamar desde el executor.
 """
@@ -211,11 +211,7 @@ class _Painter:
         cheap = cell.level == "cheap"
         back = (PAST if cell.past else INK) if cheap else PAPER
         ink = PAPER if cheap else PAST if cell.past else INK
-        if cell.level == "expensive" and not cell.now:
-            self.dashed(box, back, px(5))
-        else:
-            border = px(5) if cell.now else px(2)
-            self.draw.rounded_rectangle(box, px(6), back, INK, border)
+        self.draw.rounded_rectangle(box, px(6), back, INK, px(5) if cell.now else px(2))
         x0, y0, x1, y1 = box
         if cell.now and cheap:
             # Marca de hora en curso visible sobre el fondo negro.
@@ -242,27 +238,6 @@ class _Painter:
         if cell.devices:
             fill = ink if cheap else PAST if cell.past else PRIMARY
             self.devices(cell.devices, box, fill, ink)
-
-    def dashed(self, box: Box, fill: Color, width: int) -> None:
-        """Recuadro discontinuo con un tramo en cada esquina y huecos iguales."""
-        x0, y0, x1, y1 = box
-        self.draw.rectangle(box, fill)
-        dash = width * 3
-        for a, b, fixed, horizontal in (
-            (x0, x1, y0, True),
-            (x0, x1, y1 - width + 1, True),
-            (y0, y1, x0, False),
-            (y0, y1, x1 - width + 1, False),
-        ):
-            count = max(2, round(((b - a) / dash + 1) / 2))
-            gap = (b - a - count * dash) / (count - 1)
-            for i in range(count):
-                start = round(a + i * (dash + gap))
-                end = start + dash - 1
-                if horizontal:
-                    self.draw.rectangle((start, fixed, end, fixed + width - 1), INK)
-                else:
-                    self.draw.rectangle((fixed, start, fixed + width - 1, end), INK)
 
     def icon(
         self, icon: str, name: str, xy, size: int, fill: Color, bold: bool = False
