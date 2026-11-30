@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from PIL import Image
 import pytest
+from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 from custom_components.pvpc_planner import PLATFORMS, image as image_mod
 from custom_components.pvpc_planner.const import DOMAIN
@@ -94,6 +95,72 @@ async def test_cache_and_refresh(hass, hass_client, freezer) -> None:
         # Cambio de hora: la hora en curso pasa a ser otra.
         await async_move_to(hass, freezer, local(2026, 11, 25, 11))
         assert hass.states.get(IMAGES[0]).state != state
+
+
+@pytest.mark.freeze_time(NOW)
+async def test_refresh_on_device_name_and_language(hass, freezer) -> None:
+    hass.states.async_set("sensor.pvpc", "0.2", _prices())
+    await async_setup_integration(hass)
+    await hass.data[DOMAIN].async_set_slot(TODAY, 12, [TERMO])
+    await hass.async_block_till_done()
+
+    def state() -> str:
+        return hass.states.get(IMAGES[0]).state
+
+    before = state()
+    freezer.tick(1)
+    # Encender o apagar no cambia lo que se dibuja.
+    await hass.services.async_call(
+        "input_boolean", "turn_on", {"entity_id": TERMO}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert state() == before
+
+    current = hass.states.get(TERMO)
+    hass.states.async_set(
+        TERMO, current.state, current.attributes | {"friendly_name": "Termo"}
+    )
+    await hass.async_block_till_done()
+    assert state() != before
+
+    before = state()
+    freezer.tick(1)
+    await hass.config.async_update(language="gl")
+    await hass.async_block_till_done()
+    assert state() != before
+
+
+@pytest.mark.freeze_time(NOW)
+async def test_track_table_triggers(hass) -> None:
+    hass.states.async_set("sensor.pvpc", "0.2", _prices())
+    await async_setup_integration(hass)
+    calls = []
+    unsub = image_mod.async_track_table(
+        hass, hass.data[DOMAIN], lambda: calls.append(1)
+    )
+
+    async def count(event) -> int:
+        calls.clear()
+        await event
+        await hass.async_block_till_done()
+        return len(calls)
+
+    async def fire_hour() -> None:
+        async_fire_time_changed(hass, local(2026, 11, 25, 11))
+
+    async def other_sensor() -> None:
+        hass.states.async_set("sensor.otro", "1", {"friendly_name": "Otro"})
+        hass.states.async_set("sensor.otro", "2", {"friendly_name": "Otro"})
+
+    assert await count(hass.data[DOMAIN].async_set_slot(TOMORROW, 3, [TERMO])) >= 1
+    assert await count(fire_hour()) == 1
+    calls.clear()
+    await other_sensor()
+    await hass.async_block_till_done()
+    # Solo el alta de la entidad; el cambio de estado sin cambiar nombre/icono no.
+    assert len(calls) == 1
+    unsub()
+    assert await count(fire_hour()) == 0
 
 
 @pytest.mark.freeze_time(NOW)
