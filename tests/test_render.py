@@ -23,7 +23,7 @@ CAR = Device("Coche", "mdi:car-electric")
 ODD = Device("Raro", "custom:odd")
 LONG = Device("Calentador de agua del baño", "mdi:water-boiler")
 DEVICES = {1: (CAR,), 2: (CAR, ODD), 3: (CAR, CAR, CAR, ODD), 20: (ODD,), 21: (LONG,)}
-LEVELS = {0: "cheap", 1: "cheap", 20: "expensive", 21: "expensive"}
+LEVELS = {0: "cheap", 1: "cheap", 10: "cheap", 20: "expensive", 21: "expensive"}
 
 
 def _table(lang: str = "es", hours: int = 24, size=(800, 480)) -> Table:
@@ -79,14 +79,17 @@ def test_one_bit() -> None:
         x0, y0, x1, _ = _box(i)
         assert black((x0 + 20, y0, x1 - 20, y0 + 2)) == (x1 - x0 - 40) * 2
 
-    # Zona a la derecha del precio: flecha solo en horas caras o baratas.
+    # Esquina superior izquierda: flecha solo en horas caras.
     def trend(i: int) -> int:
-        _, y0, x1, _ = _box(i)
-        return black((x1 - 30, y0 + 40, x1 - 4, y0 + 72))
+        x0, y0, _, _ = _box(i)
+        return black((x0 + 6, y0 + 6, x0 + 30, y0 + 30))
 
-    assert trend(0) > 40
     assert trend(20) > 40
     assert trend(23) == 0
+
+    # Horas baratas en negativo: casi todo negro.
+    x0, y0, x1, y1 = _box(0)
+    assert black((x0, y0, x1, y1)) > 0.6 * (x1 - x0) * (y1 - y0)
 
 
 def test_render_variants() -> None:
@@ -106,15 +109,6 @@ def test_sizes(size: tuple[int, int], cols: int) -> None:
     assert len({b[0] for b in boxes}) == cols
     width, height = size
     assert all(b[1] >= header and b[2] <= width and b[3] <= height for b in boxes)
-
-
-def test_fit() -> None:
-    font = render._font(15)
-    assert render._fit("Coche", font, 200) == "Coche"
-    short = render._fit(LONG.name, font, 60)
-    assert short.endswith("…")
-    assert font.getlength(short) <= 60
-    assert render._fit("abc", font, 1) == "…"
 
 
 def test_font_fallback() -> None:

@@ -1,8 +1,8 @@
 """Tabla del día como PNG para pantallas (e-ink, ESPHome), del tamaño que se pida.
 
-Fondo blanco, celdas con recuadro negro y el precio en verde o rojo con una
-flecha de tendencia en las horas baratas y caras: se lee igual pasada a 1 bit
-(umbral 128). La rejilla elige las columnas según la orientación y todo escala
+Fondo blanco y celdas con recuadro negro; las horas baratas, en negativo, y
+las caras con el precio en rojo y flecha de tendencia: se lee igual pasada a
+1 bit (umbral 128). La rejilla elige las columnas según la orientación y todo escala
 con el tamaño de la celda. Bloqueante (Pillow y disco): llamar desde el executor.
 """
 
@@ -168,15 +168,6 @@ def _font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
         return ImageFont.load_default(size)
 
 
-def _fit(text: str, font: ImageFont.FreeTypeFont, width: float) -> str:
-    """Recorta con "…" para que quepa en `width`."""
-    if font.getlength(text) <= width:
-        return text
-    while text and font.getlength(text + "…") > width:
-        text = text[:-1]
-    return text.rstrip() + "…"
-
-
 class _Painter:
     def __init__(self, table: Table) -> None:
         self.table = table
@@ -214,26 +205,39 @@ class _Painter:
         )
 
     def cell(self, cell: Cell, box: Box) -> None:
+        """Hora arriba a la derecha, tendencia arriba a la izquierda, precio
+        grande en medio e iconos abajo. Las horas baratas, en negativo."""
         px = self.px
-        border = px(5) if cell.now else px(2)
-        self.draw.rounded_rectangle(box, px(6), PAPER, INK, border)
-        ink = PAST if cell.past else INK
+        cheap = cell.level == "cheap"
+        back = (PAST if cell.past else INK) if cheap else PAPER
+        ink = PAPER if cheap else PAST if cell.past else INK
+        self.draw.rounded_rectangle(box, px(6), back, INK, px(5) if cell.now else px(2))
         x0, y0, x1, y1 = box
-        x = x0 + px(10)
-        self.draw.text((x, y0 + px(4)), f"{cell.hour:02d}:00", ink, _font(px(38), True))
-        price = f"{cell.price:.4f}".replace(".", self.t["decimal"])
-        font = _font(px(24), True)
+        if cell.now and cheap:
+            # Marca de hora en curso visible sobre el fondo negro.
+            inset = (x0 + px(6), y0 + px(6), x1 - px(6), y1 - px(6))
+            self.draw.rounded_rectangle(inset, px(3), None, PAPER, px(2))
+        margin = px(8)
+        hour = f"{cell.hour:02d}:00"
+        self.draw.text((x1 - margin, y0 + px(4)), hour, ink, _font(px(30), True), "ra")
         icon, color = LEVELS.get(cell.level, (None, ink))
-        self.draw.text((x, y0 + px(44)), price, color, font)
+        if cheap:
+            color = ink
         if icon:
-            xy = (x + font.getlength(price) + px(3), y0 + px(41))
-            self.icon(icon, "", xy, px(30), color, bold=True)
+            self.icon(icon, "", (x0 + px(6), y0 + px(6)), px(24), color, bold=True)
+        price = f"{cell.price:.4f}".replace(".", self.t["decimal"])
+        size = px(38)
+        while size > 1 and _font(size, True).getlength(price) > 0.9 * (
+            x1 - x0 - 2 * margin
+        ):
+            size -= 1
+        center = ((x0 + x1) / 2, y0 + px(53))
+        self.draw.text(center, price, color, _font(size, True), "mm")
         if cell.auto:
-            self.icon(ROBOT, "", (x1 - px(30), y1 - px(29)), px(22), ink)
+            self.icon(ROBOT, "", (x1 - px(32), y1 - px(31)), px(24), ink)
         if cell.devices:
-            fill = PAST if cell.past else PRIMARY
-            reserve = px(32) if cell.auto else 0
-            self.devices(cell.devices, box, fill, ink, reserve)
+            fill = ink if cheap else PAST if cell.past else PRIMARY
+            self.devices(cell.devices, box, fill, ink)
 
     def icon(
         self, icon: str, name: str, xy, size: int, fill: Color, bold: bool = False
@@ -255,21 +259,13 @@ class _Painter:
         self.draw.text((x + size / 2, y + size / 2), initial, fill, font, "mm")
 
     def devices(
-        self, items: tuple[Device, ...], box: Box, fill: Color, ink: Color, reserve: int
+        self, items: tuple[Device, ...], box: Box, fill: Color, ink: Color
     ) -> None:
-        """Uno: icono y nombre. Varios: iconos, y desde MAX_ICONS el resto como "+N"."""
+        """Solo iconos; desde MAX_ICONS, el resto como "+N"."""
         px = self.px
-        x0, _, x1, y1 = box
-        size = px(22)
-        x, y = x0 + px(10), y1 - size - px(7)
-        if len(items) == 1:
-            dev = items[0]
-            self.icon(dev.icon, dev.name, (x, y), size, fill)
-            font = _font(px(15))
-            # `reserve`: hueco para el robot de la esquina.
-            name = _fit(dev.name, font, x1 - x - size - px(14) - reserve)
-            self.draw.text((x + size + px(5), y + size / 2), name, ink, font, "lm")
-            return
+        x0, _, _, y1 = box
+        size = px(24)
+        x, y = x0 + px(8), y1 - size - px(7)
         shown = items[: MAX_ICONS - 1] if len(items) > MAX_ICONS else items
         for dev in shown:
             self.icon(dev.icon, dev.name, (x, y), size, fill)
