@@ -75,14 +75,9 @@ def test_one_bit() -> None:
     def black(box: tuple[int, int, int, int]) -> int:
         return sum(1 for v in bw.crop(box).get_flattened_data() if not v)
 
-    # Recuadro continuo; discontinuo en las horas caras.
     for i in range(24):
         x0, y0, x1, _ = _box(i)
-        full = (x1 - x0 - 40) * 2
-        top = black((x0 + 20, y0, x1 - 20, y0 + 2))
-        assert (
-            top == full if i not in LEVELS or LEVELS[i] == "cheap" else 0 < top < full
-        )
+        assert black((x0 + 20, y0, x1 - 20, y0 + 2)) == (x1 - x0 - 40) * 2
 
     # Esquina superior izquierda: flecha solo en horas caras.
     def trend(i: int) -> int:
