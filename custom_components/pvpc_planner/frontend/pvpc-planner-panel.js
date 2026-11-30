@@ -501,8 +501,6 @@ const STYLE = `
 .devs { display: flex; align-items: center; align-self: end; gap: 4cqw; min-width: 0; color: var(--primary-color);
   --mdc-icon-size: 25cqw; }
 .devs ha-icon { flex: none; }
-.devs .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere;
-  font-size: 11cqw; font-weight: 500; line-height: 1.1; color: var(--primary-text-color); }
 .devs .more { font-size: 14cqw; font-weight: 700; }
 .dialog { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; padding: 16px;
   background: rgba(0, 0, 0, .45); }
@@ -776,17 +774,14 @@ class PvpcPlannerPanel extends HTMLElement {
       .join("");
   }
 
-  // Uno: icono y nombre. Varios: solo iconos, y a partir de MAX_ICONS el resto como "+N".
+  // Solo iconos (el nombre va en title/aria-label); a partir de MAX_ICONS el resto como "+N".
   _devs(targets) {
     if (!targets.length) return "";
     const items = targets.map((id) => this._target(id));
     const title = esc(items.map((d) => d.name).join(", "));
-    if (items.length === 1) {
-      return `<div class="devs" title="${title}">${iconTag(items[0].icon)}<span class="name">${esc(items[0].name)}</span></div>`;
-    }
     const shown = items.length > MAX_ICONS ? items.slice(0, MAX_ICONS - 1) : items;
     const rest = items.length - shown.length;
-    return `<div class="devs" title="${title}">${shown.map((d) => iconTag(d.icon)).join("")}${
+    return `<div class="devs" role="img" title="${title}" aria-label="${title}">${shown.map((d) => iconTag(d.icon)).join("")}${
       rest ? `<span class="more">+${rest}</span>` : ""}</div>`;
   }
 
