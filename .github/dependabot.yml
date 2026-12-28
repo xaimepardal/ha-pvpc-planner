@@ -8,6 +8,7 @@ updates:
     directory: /
     schedule:
       interval: monthly
-    # El frontend debe ir a la par que pytest-homeassistant-custom-component.
+    # Deben ir a la par que pytest-homeassistant-custom-component.
     ignore:
+      - dependency-name: habluetooth
       - dependency-name: home-assistant-frontend
